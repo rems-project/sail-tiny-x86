@@ -1257,7 +1257,7 @@ Definition decode_one_byte_instruction
     else if eq_vec (p0_) ((Ox"C9")) return M (option ((Z * ast))) then
       (fail_if_lock (decoded_prefixes.(decodedPrefixes_lock)) ("LEAVE")) >>
       let operand_size := get_operand_size_ignoring_REX (decoded_prefixes) (64) in
-      assert_exp' (orb ((Z.eqb (operand_size) (16))) ((Z.eqb (operand_size) (64)))) "tiny-x86.sail:892.50-892.51" >>= fun _ =>
+      assert_exp' (orb ((Z.eqb (operand_size) (16))) ((Z.eqb (operand_size) (64)))) "tiny-x86.sail:899.50-899.51" >>= fun _ =>
       returnM ((Some ((read_offset, LEAVE (operand_size)))))
     else if eq_vec (p0_) ((Ox"C3")) return M (option ((Z * ast))) then
       (fail_if_lock (decoded_prefixes.(decodedPrefixes_lock)) ("RET")) >>
@@ -1491,7 +1491,12 @@ Definition execute_CMPXCHG (lock : bool) (operand_size : Z) (dest : rm_operand) 
     else
       ((read_reg rflags)  : M (mword 64)) >>= fun (w__2 : mword 64) =>
       write_reg rflags (update_subrange_vec_dec (w__2) (6) (6) (('b"0"))) >>
-      (write_GPR (operand_size) ((REG_NORMAL (0))) (dest_contents))
+      (write_GPR (operand_size) ((REG_NORMAL (0))) (dest_contents)) >>
+      match dest with
+      | rm_MEM _ =>
+         (write_rm_operand_with_lock (lock) (operand_size) (dest) (dest_contents))  : M (unit)
+      | _ => returnM (tt)
+      end
        : M (unit))
     : M (unit).
 

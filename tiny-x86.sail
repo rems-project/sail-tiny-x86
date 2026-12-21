@@ -431,7 +431,16 @@ function clause execute(CMPXCHG(lock, operand_size, dest, src)) = {
     else {
         // Clear ZF, then load the contents of dest into the relevant portion of rax
         rflags[ZF] = 0b0;
-        write_GPR(operand_size, REG_NORMAL(0), dest_contents)
+        write_GPR(operand_size, REG_NORMAL(0), dest_contents);
+        // A memory destination is overwritten with the old value, if the
+        // operation is failing. This releases the lock if doing a lock
+        // operation.
+        // The Intel SDM say that any memory destination operand must get a
+        // write operation, whatever the instruction does
+        match dest {
+            rm_MEM(_) => write_operand(lock, operand_size, dest, dest_contents),
+            _ => ()
+        }
     }
 }
 

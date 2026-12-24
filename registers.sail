@@ -171,7 +171,9 @@ val update_aux_carry_flag_sub: forall 'm, 'm >= 4. (bits('m), bits('m)) -> unit
 function update_aux_carry_flag_sub(first, second) = update_carry_flag_sub(first[3..0], second[3..0])
 
 val update_aux_carry_flag_add: forall 'm, 'm >= 4. (bits('m), bits('m)) -> unit
-function update_aux_carry_flag_add(first, second) = update_carry_flag_add(first[3..0], second[3..0])
+function update_aux_carry_flag_add(first, second) = {
+    rflags[AF] = if unsigned(first[3..0]) + unsigned(second[3..0]) >= 16 then 0b1 else 0b0;
+}
 
 /* Update zero flag depending on the result of an operation */
 val update_zero_flag: forall 'm, 'm >= 8. (implicit('m), bits('m)) -> unit

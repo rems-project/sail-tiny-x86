@@ -59,8 +59,7 @@ function cmp_jne() -> unit = {
 function push_pop() -> unit = {
   let rsp1 = rsp;
   // push test
-  let operand_size1 = 16;
-  execute(PUSH(operand_size1, rmi_IMM(IMM16(0xF0F0))));
+  execute(PUSH(64, rmi_IMM(IMM32(0xFFFF_F0F0))));
   assert(rsp + 8 == rsp1, "PUSH does not correctly change stack pointer");
   assert(read_operand(64, rm_MEM(rsp)) == sail_sign_extend(0xF0F0, 64), "PUSH does not push the correct value to the top of the stack");
   // pop test

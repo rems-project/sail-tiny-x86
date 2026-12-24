@@ -526,23 +526,17 @@ function clause decode_one_byte_instruction(0x87, instruction_ptr, read_offset, 
  *-----------------------------------------------------------------------------*/
 
 function clause execute(PUSH(operand_size, src)) = {
-    // PUSH instruction does not allow src = imm64, reg8 or mem8
-    // and in 64-bit mode, src = reg32 and mem32 are not encodable
+    // In 64-bit mode the stack operand is either 16 or 64 bits.
+    if operand_size == 8 | operand_size == 32 then fail("Operand size for PUSH not supported");
     match src {
-        rmi_IMM(_) if operand_size == 64 => fail("Operand for PUSH operation not allowed"),
-        rmi_REG(_) if operand_size == 8 | operand_size == 32 => fail("Operand for PUSH operation not allowed"),
-        rmi_MEM(_) if operand_size == 8 | operand_size == 32 => fail("Operand for PUSH operation not allowed"),
+        rmi_IMM(IMM64(_)) => fail("Operand for PUSH operation not allowed"),
         _ => ()
     };
 
-    // If the source operand is an immediate of size less than the operand size, then sign-extend the value
-    // default operand size is 8 bytes = 64 bits
-    let src_val = sail_sign_extend(read_operand(operand_size, src), 64);
-    // subtract 8 from rsp to point to the new top of the stack
-    rsp = sub_bits(rsp, sail_zero_extend(0x8, 64));
-    // push the new item to the top of the stack
-    let dest_address = rm_MEM(rsp);
-    write_operand(64, dest_address, src_val)
+    // Read before changing RSP. read_operand sign-extends narrower immediates.
+    let src_val = read_operand(operand_size, src);
+    rsp = sub_bits(rsp, get_slice_int(64, operand_size / 8, 0));
+    write_operand(operand_size, rm_MEM(rsp), src_val)
 }
 
 // Decode PUSH imm8
@@ -550,9 +544,9 @@ function clause decode_one_byte_instruction(0x6A, instruction_ptr, read_offset, 
     // PUSH does not support the lock prefix
     fail_if_lock(decoded_prefixes.lock, "PUSH");
 
-    // Decode instruction
+    let operand_size = get_operand_size_using_REX(decoded_prefixes, 64);
     let (new_read_offset, imm) = read_imm_operand(instruction_ptr, read_offset, 8);
-    Some(new_read_offset, PUSH(8, rmi_IMM(imm)))
+    Some(new_read_offset, PUSH(operand_size, rmi_IMM(imm)))
 }
 
 // Decode PUSH imm{16, 32}
@@ -560,10 +554,9 @@ function clause decode_one_byte_instruction(0x68, instruction_ptr, read_offset, 
     // PUSH does not support the lock prefix
     fail_if_lock(decoded_prefixes.lock, "PUSH");
 
-    // Get operand size. Default is 32 bits. Ignore REX prefix as we can't have a 64 bit immediate.
-    let operand_size = get_operand_size_ignoring_REX(decoded_prefixes, 32);
-    // Decode instruction
-    let (new_read_offset, imm) = read_imm_operand(instruction_ptr, read_offset, operand_size);
+    let operand_size = get_operand_size_using_REX(decoded_prefixes, 64);
+    let imm_size = if operand_size == 64 then 32 else 16;
+    let (new_read_offset, imm) = read_imm_operand(instruction_ptr, read_offset, imm_size);
     Some(new_read_offset, PUSH(operand_size, rmi_IMM(imm)))
 }
 
@@ -601,8 +594,7 @@ function clause decode_one_byte_instruction(0x5 @ is_pop: bits(1) @ reg_field: b
     // get register location embedded in the opcode
     let reg_index = get_reg_value_in_opcode_byte(reg_field, decoded_prefixes.REX);
     let reg = REG_NORMAL(reg_index);
-    // get operand size. For PUSH, the default operand size is 64 bits. Ignore REX prefix
-    let operand_size = get_operand_size_ignoring_REX(decoded_prefixes, 64);
+    let operand_size = get_operand_size_using_REX(decoded_prefixes, 64);
 
     if is_pop == 0b0 then {
         // PUSH does not support the lock prefix

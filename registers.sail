@@ -168,7 +168,9 @@ function update_carry_flag_add(size, first, second) = {
 Same operation as the carry flag but only concerned with least significant 4 bits of each parameter */
 
 val update_aux_carry_flag_sub: forall 'm, 'm >= 4. (bits('m), bits('m)) -> unit
-function update_aux_carry_flag_sub(first, second) = update_carry_flag_sub(first[3..0], second[3..0])
+function update_aux_carry_flag_sub(first, second) = {
+    rflags[AF] = if unsigned(first[3..0]) < unsigned(second[3..0]) then 0b1 else 0b0;
+}
 
 val update_aux_carry_flag_add: forall 'm, 'm >= 4. (bits('m), bits('m)) -> unit
 function update_aux_carry_flag_add(first, second) = update_carry_flag_add(first[3..0], second[3..0])

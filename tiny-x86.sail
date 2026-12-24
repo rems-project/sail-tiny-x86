@@ -419,18 +419,22 @@ function clause execute(CMPXCHG(lock, operand_size, dest, src)) = {
         _ => ()
     };
 
-    // Compare least significant [?] bits of rax with r/m[?]
+    // Set the comparison flags from the original operands before either write-back.
     let rax_portion = rax[operand_size - 1 .. 0];
     let dest_contents = read_operand(lock, operand_size, dest);
+    let result = sub_bits(rax_portion, dest_contents);
+    update_sign_flag(result);
+    update_overflow_flag_sub(rax_portion, dest_contents, result);
+    update_carry_flag_sub(rax_portion, dest_contents);
+    update_zero_flag(result);
+    rflags[AF] = if unsigned(rax_portion[3..0]) < unsigned(dest_contents[3..0]) then 0b1 else 0b0;
+    update_parity_flag(result);
+
     if unsigned(rax_portion) == unsigned(dest_contents) then {
-        // Set ZF, then load the contents of src into dest
-        rflags[ZF] = 0b1;
         let src_contents = read_GPR(operand_size, src);
         write_operand(lock, operand_size, dest, src_contents)
     }
     else {
-        // Clear ZF, then load the contents of dest into the relevant portion of rax
-        rflags[ZF] = 0b0;
         write_GPR(operand_size, REG_NORMAL(0), dest_contents);
         // A memory destination is overwritten with the old value, if the
         // operation is failing. This releases the lock if doing a lock

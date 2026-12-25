@@ -560,11 +560,10 @@ function clause decode_one_byte_instruction(0x68, instruction_ptr, read_offset, 
     // PUSH does not support the lock prefix
     fail_if_lock(decoded_prefixes.lock, "PUSH");
 
-    // Get operand size. Default is 32 bits. Ignore REX prefix as we can't have a 64 bit immediate.
-    let operand_size = get_operand_size_ignoring_REX(decoded_prefixes, 32);
-    // Decode instruction
-    let (new_read_offset, imm) = read_imm_operand(instruction_ptr, read_offset, operand_size);
-    Some(new_read_offset, PUSH(operand_size, rmi_IMM(imm)))
+    let operand_size = get_operand_size_using_REX(decoded_prefixes, 64);
+    let imm_size = if operand_size == 64 then 32 else 16;
+    let (new_read_offset, imm) = read_imm_operand(instruction_ptr, read_offset, imm_size);
+    Some(new_read_offset, PUSH(imm_size, rmi_IMM(imm)))
 }
 
 // Decode PUSH r/m{16, 64}
@@ -601,8 +600,7 @@ function clause decode_one_byte_instruction(0x5 @ is_pop: bits(1) @ reg_field: b
     // get register location embedded in the opcode
     let reg_index = get_reg_value_in_opcode_byte(reg_field, decoded_prefixes.REX);
     let reg = REG_NORMAL(reg_index);
-    // get operand size. For PUSH, the default operand size is 64 bits. Ignore REX prefix
-    let operand_size = get_operand_size_ignoring_REX(decoded_prefixes, 64);
+    let operand_size = get_operand_size_using_REX(decoded_prefixes, 64);
 
     if is_pop == 0b0 then {
         // PUSH does not support the lock prefix
@@ -896,8 +894,7 @@ function clause decode_one_byte_instruction(0xC9, instruction_ptr, read_offset, 
     // LEAVE does not support the lock prefix
     fail_if_lock(decoded_prefixes.lock, "LEAVE");
 
-    // Get operand size. Default is 64 bits. Ignore REX prefix.
-    let operand_size = get_operand_size_ignoring_REX(decoded_prefixes, 64);
+    let operand_size = get_operand_size_using_REX(decoded_prefixes, 64);
     assert(operand_size == 16 | operand_size == 64); // required for type-checking as only LEAVE(16) and LEAVE(64) are allowed instructions
     Some(read_offset, LEAVE(operand_size))
 }

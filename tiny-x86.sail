@@ -584,7 +584,7 @@ function clause decode_one_byte_instruction(0xFF, instruction_ptr, read_offset, 
 
     // Decode operand
     let (final_read_offset, operand_size, working_operand) = 
-        decode_push_or_pop_rm_operand(instruction_ptr, new_read_offset, decoded_prefixes, mod_rm_byte);
+        decode_push_or_pop_rm_operand(instruction_ptr, new_read_offset, decoded_prefixes, mod_rm_byte, false);
 
     // Change the operand type from rm_operand to rmi_operand to match the AST
     let operand: rmi_operand = match working_operand {
@@ -626,15 +626,14 @@ function clause decode_one_byte_instruction(0x5 @ is_pop: bits(1) @ reg_field: b
 
 function clause execute(POP(operand_size, dest)) = {
     // POP instruction does not allow dest to be 8 bits long. Due to 64 bit addressing, dest also cannot be 32 bits long.
-    // Also not allowing a 16-bit dest in this model for simplicity (to keep the stack aligned)
+    // This model decodes 16-bit POP but only executes the 64-bit form.
     if operand_size == 8 | operand_size == 32 then fail("dest size for POP operation not supported");
     if operand_size == 16 then fail("dest size for POP operation not implemented in this model");
 
-    // pop the value at the top of the stack to dest
+    // If the destination is RSP, the popped value overwrites the increment.
     let popped_val = read_operand(64, rm_MEM(rsp));
-    write_operand(64, dest, popped_val);
-    // increment stack pointer to free the popped stack space
     rsp = rsp + 8;
+    write_operand(64, dest, popped_val)
 }
 
 // Decode POP r/m{16, 64}
@@ -644,13 +643,13 @@ function clause decode_one_byte_instruction(0x8F, instruction_ptr, read_offset, 
 
     // fetch mod r/m byte
     let (new_read_offset, mod_rm_byte) = read_mod_rm_byte(instruction_ptr, read_offset);
-    // If the opcode extension does not point to a PUSH instruction then fail
+    // If the opcode extension does not point to a POP instruction then fail
     if unsigned(mod_rm_byte[REG]) != 0 then fail("The instruction to be decoded is reserved");
     
     // We have a pop instruction (POP r/m{16, 64})
     // Decode operand
     let (final_read_offset, operand_size, operand) = 
-        decode_push_or_pop_rm_operand(instruction_ptr, new_read_offset, decoded_prefixes, mod_rm_byte);
+        decode_push_or_pop_rm_operand(instruction_ptr, new_read_offset, decoded_prefixes, mod_rm_byte, true);
     // return decoded instruction
     Some(final_read_offset, POP(operand_size,operand))
 }

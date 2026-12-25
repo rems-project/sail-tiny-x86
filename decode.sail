@@ -177,8 +177,8 @@ function read_sib_byte(instruction_ptr, read_offset) = {
 }
 
 // Decode SIB byte (sometimes needed for decoding register or memory operands)
-val decode_sib_byte: (bits(64), int, REX, modRMByte) -> (int, bits(64))
-function decode_sib_byte(instruction_ptr, read_offset, REX, mod_rm_byte) = {
+val decode_sib_byte: (bits(64), int, REX, modRMByte, int) -> (int, bits(64))
+function decode_sib_byte(instruction_ptr, read_offset, REX, mod_rm_byte, rsp_increment) = {
     // read SIB byte. Value stored in the SIB byte is usually base + index * (2^scale)
     let (new_read_offset, sib_byte) = read_sib_byte(instruction_ptr, read_offset);
     let sib_byte_BASE = get_sib_byte_BASE(sib_byte, REX);
@@ -202,8 +202,9 @@ function decode_sib_byte(instruction_ptr, read_offset, REX, mod_rm_byte) = {
     }
     // Handle normal case
     else {
-        // base = value stored in this register location
-        let base = read_GPR(64, REG_NORMAL(sib_byte_BASE));
+        // POP uses the updated stack pointer. REX.B selects R12 instead of RSP.
+        let base = if sib_byte_BASE == 4 then rsp + rsp_increment
+                   else read_GPR(64, REG_NORMAL(sib_byte_BASE));
         // return the value stored in the SIB byte, which is base + scaled_index
         (new_read_offset, add_bits(base, scaled_index))
     };
@@ -262,13 +263,13 @@ function wrap_reg(reg_index, operand_size, REX) = {
 }
 
 // function to decode single r/m operand, given the mod_rm_byte
-// returns the new read offset and the operand
-val decode_rm_operand_inner: (addressingMethod, bits(64), int, modRMByte, operand_size, REX) -> (int, rm_operand)
+// rsp_increment accounts for POP when resolving an RSP-based destination.
+val decode_rm_operand_inner: (addressingMethod, bits(64), int, modRMByte, operand_size, REX, int) -> (int, rm_operand)
 scattered function decode_rm_operand_inner
 
 /* function definition for addressing method E:
  of the mod r/m byte, the mod bits and r/m bits determine the operand */
-function clause decode_rm_operand_inner(addressingMethod_E, instruction_ptr, read_offset, mod_rm_byte, operand_size, REX) = {
+function clause decode_rm_operand_inner(addressingMethod_E, instruction_ptr, read_offset, mod_rm_byte, operand_size, REX, rsp_increment) = {
     // read r/m bits (returns register index)
     let reg_used: reg_index = get_mod_rm_byte_RM(mod_rm_byte, REX);
 
@@ -285,7 +286,7 @@ function clause decode_rm_operand_inner(addressingMethod_E, instruction_ptr, rea
             if three_bit_rm_reg == 4 then { 
                 // this register value means that we need to read and decode the SIB byte
                 let (sib_read_offset, sib_value) = 
-                    decode_sib_byte(instruction_ptr, new_read_offset, REX, mod_rm_byte);
+                    decode_sib_byte(instruction_ptr, new_read_offset, REX, mod_rm_byte, rsp_increment);
                 // increment read_offset (add 1 to it)
                 new_read_offset = sib_read_offset;
                 // working value is set to the value stored in the SIB byte
@@ -335,7 +336,7 @@ function clause decode_rm_operand_inner(addressingMethod_E, instruction_ptr, rea
 
 /* function definition for addressing method E:
  of the mod r/m byte, the reg bits determine the register index of the operand */
-function clause decode_rm_operand_inner(addressingMethod_G, instruction_ptr, read_offset, mod_rm_byte, operand_size, REX) = {
+function clause decode_rm_operand_inner(addressingMethod_G, instruction_ptr, read_offset, mod_rm_byte, operand_size, REX, _) = {
     // read reg bits of the mod r/m byte
     let reg_index = get_mod_rm_byte_REG(mod_rm_byte, REX) in
     let wrapped_reg = wrap_reg(reg_index, operand_size, REX) in
@@ -348,8 +349,8 @@ function clause decode_rm_operand_inner(addressingMethod_G, instruction_ptr, rea
 val decode_2_rm_operands: (bits(64), int, addressingMethod, addressingMethod, operand_size, REX) -> (int, rm_operand, rmi_operand)
 function decode_2_rm_operands(instruction_ptr, read_offset, operand1_addr_method, operand2_addr_method, operand_size, REX) = {
     let (new_offset, mod_rm_byte) = read_mod_rm_byte(instruction_ptr, read_offset);
-    let (new_offset2, operand1) = decode_rm_operand_inner(operand1_addr_method, instruction_ptr, new_offset, mod_rm_byte, operand_size, REX);
-    let (new_offset3, working_operand2) = decode_rm_operand_inner(operand2_addr_method, instruction_ptr, new_offset2, mod_rm_byte, operand_size, REX);
+    let (new_offset2, operand1) = decode_rm_operand_inner(operand1_addr_method, instruction_ptr, new_offset, mod_rm_byte, operand_size, REX, 0);
+    let (new_offset3, working_operand2) = decode_rm_operand_inner(operand2_addr_method, instruction_ptr, new_offset2, mod_rm_byte, operand_size, REX, 0);
     let operand2: rmi_operand = match working_operand2 {
         rm_REG(value) => rmi_REG(value),
         rm_MEM(value) => rmi_MEM(value)
@@ -392,12 +393,13 @@ function get_Gb_Eb_operands(instruction_ptr, read_offset, REX) =
     decode_2_rm_operands(instruction_ptr, read_offset, addressingMethod_G, addressingMethod_E, 8, REX)
 
 // function to decode a r/m operand for PUSH and POP instructions
-val decode_push_or_pop_rm_operand: (bits(64), int, decodedPrefixes, modRMByte) -> (int, operand_size, rm_operand)
-function decode_push_or_pop_rm_operand(instruction_ptr, read_offset, decoded_prefixes, mod_rm_byte) = {
+val decode_push_or_pop_rm_operand: (bits(64), int, decodedPrefixes, modRMByte, bool) -> (int, operand_size, rm_operand)
+function decode_push_or_pop_rm_operand(instruction_ptr, read_offset, decoded_prefixes, mod_rm_byte, is_pop) = {
     // Get operand size. Default operand size is 64 bits. Ignore REX.
     let operand_size = get_operand_size_ignoring_REX(decoded_prefixes, 64);
     // Decode operand. Operand addressing method + operand type is Ev
-    let (final_offset, operand) = decode_rm_operand_inner(addressingMethod_E, instruction_ptr, read_offset, mod_rm_byte, operand_size, decoded_prefixes.REX);
+    let rsp_increment = if is_pop then operand_size / 8 else 0;
+    let (final_offset, operand) = decode_rm_operand_inner(addressingMethod_E, instruction_ptr, read_offset, mod_rm_byte, operand_size, decoded_prefixes.REX, rsp_increment);
     (final_offset, operand_size, operand)
 }
 
@@ -407,7 +409,7 @@ function get_Ev_Iz_operands(instruction_ptr, read_offset, decoded_prefixes, mod_
     // Get operand size. Default is 32 bits.
     let operand_size = get_operand_size_using_REX(decoded_prefixes, 32);
     // Get r/m operand
-    let (read_offset, operand1) = decode_rm_operand_inner(addressingMethod_E, instruction_ptr, read_offset, mod_rm_byte, operand_size, decoded_prefixes.REX);
+    let (read_offset, operand1) = decode_rm_operand_inner(addressingMethod_E, instruction_ptr, read_offset, mod_rm_byte, operand_size, decoded_prefixes.REX, 0);
     // Get imm operand
     let imm_size = if operand_size == 64 then 32 else operand_size;
     let (read_offset, imm) = read_imm_operand(instruction_ptr, read_offset, imm_size);
@@ -419,7 +421,7 @@ function get_Ev_Iz_operands(instruction_ptr, read_offset, decoded_prefixes, mod_
 val get_Eb_Ib_operands: (bits(64), int, REX, modRMByte) -> (int, rm_operand, imm)
 function get_Eb_Ib_operands(instruction_ptr, read_offset, REX, mod_rm_byte) = {
     // Get r/m operand
-    let (read_offset, operand1) = decode_rm_operand_inner(addressingMethod_E, instruction_ptr, read_offset, mod_rm_byte, 8, REX);
+    let (read_offset, operand1) = decode_rm_operand_inner(addressingMethod_E, instruction_ptr, read_offset, mod_rm_byte, 8, REX, 0);
     // Get imm operand
     let (read_offset, imm) = read_imm_operand(instruction_ptr, read_offset, 8);
     // return new read offset and operands
@@ -432,7 +434,7 @@ function get_Ev_Ib_operands(instruction_ptr, read_offset, decoded_prefixes, mod_
     // Get operand size. Default is 32 bits.
     let operand_size = get_operand_size_using_REX(decoded_prefixes, 32);
     // Get r/m operand
-    let (read_offset, operand1) = decode_rm_operand_inner(addressingMethod_E, instruction_ptr, read_offset, mod_rm_byte, operand_size, decoded_prefixes.REX);
+    let (read_offset, operand1) = decode_rm_operand_inner(addressingMethod_E, instruction_ptr, read_offset, mod_rm_byte, operand_size, decoded_prefixes.REX, 0);
     // Get imm operand
     let (read_offset, imm) = read_imm_operand(instruction_ptr, read_offset, 8);
     // return new read offset, operand size, and operands

@@ -394,8 +394,7 @@ function get_Gb_Eb_operands(instruction_ptr, read_offset, REX) =
 // function to decode a r/m operand for PUSH and POP instructions
 val decode_push_or_pop_rm_operand: (bits(64), int, decodedPrefixes, modRMByte) -> (int, operand_size, rm_operand)
 function decode_push_or_pop_rm_operand(instruction_ptr, read_offset, decoded_prefixes, mod_rm_byte) = {
-    // Get operand size. Default operand size is 64 bits. Ignore REX.
-    let operand_size = get_operand_size_ignoring_REX(decoded_prefixes, 64);
+    let operand_size = get_operand_size_using_REX(decoded_prefixes, 64);
     // Decode operand. Operand addressing method + operand type is Ev
     let (final_offset, operand) = decode_rm_operand_inner(addressingMethod_E, instruction_ptr, read_offset, mod_rm_byte, operand_size, decoded_prefixes.REX);
     (final_offset, operand_size, operand)

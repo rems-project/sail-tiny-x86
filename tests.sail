@@ -283,7 +283,7 @@ function test_decode_mov_r64_rm64() -> unit = {
   let (new_rip, decoded_instruction) = unwrap_decoded_instr(decode(rip));
   rip = new_rip;
   assert(unsigned(new_rip) - unsigned(old_rip) == 7, "MOV(r64, rm64): Wrong instruction length has been read");
-  let expected_rmi_MEM = add_bits(old_rip, sail_sign_extend(0x6666_6666, 64));
+  let expected_rmi_MEM = add_bits(new_rip, sail_sign_extend(0x6666_6666, 64));
   assert(decoded_instruction == MOV(64, rm_REG(REG_NORMAL(4 + 8)), rmi_MEM(expected_rmi_MEM)), "MOV(r64, rm64) instruction not decoded properly");
 }
 

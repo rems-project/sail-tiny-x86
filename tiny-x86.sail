@@ -861,10 +861,8 @@ function clause execute(CALL(rel32)) = {
 function clause decode_one_byte_instruction(0xE8, instruction_ptr, read_offset, decoded_prefixes) = {
     // CALL does not support the lock prefix
     fail_if_lock(decoded_prefixes.lock, "CALL");
-    // CALL rel16, an instruction with the same opcode, is not supported in 64-bit mode
-    if decoded_prefixes.op_size_override then fail("CALL rel16 is not supported in 64-bit mode");
 
-    // read 32-bit immediate
+    // In 64-bit mode, the 66H prefix does not change the 32-bit displacement
     let operand = read_memory(4, instruction_ptr + read_offset, create_iFetchAccessDescriptor());
     // increment read offset
     let new_read_offset = read_offset + 4;

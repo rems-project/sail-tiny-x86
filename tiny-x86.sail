@@ -492,11 +492,18 @@ function clause execute(XCHG(operand_size, first, second)) = {
     write_GPR(operand_size, second, first_contents);
 }
 
+val check_xchg_lock : (bool, rm_operand) -> unit
+function check_xchg_lock(lock, first) = match first {
+    rm_REG(_) => fail_if_lock(lock, "Register-register XCHG"),
+    rm_MEM(_) => ()
+}
+
 // Decode XCHG r/m8 r8
 function clause decode_one_byte_instruction(0x86, instruction_ptr, read_offset, decoded_prefixes) = {
     // get 2 operands of the addressing method + operand type: Operand 1 = Eb, Operand 2 = Gb
     let (new_read_offset, operand1, operand2) = 
         get_Eb_Gb_operands(instruction_ptr, read_offset, decoded_prefixes.REX);
+    check_xchg_lock(decoded_prefixes.lock, operand1);
     // return new read offset and decoded instruction
     match operand2 {
         rmi_REG(reg_content) => Some(new_read_offset, 
@@ -511,6 +518,7 @@ function clause decode_one_byte_instruction(0x87, instruction_ptr, read_offset, 
     // get 2 operands of the addressing method + operand type: Operand 1 = Ev, Operand 2 = Gv
     let (new_read_offset, operand_size, operand1, operand2) = 
         get_Ev_Gv_operands(instruction_ptr, read_offset, decoded_prefixes);
+    check_xchg_lock(decoded_prefixes.lock, operand1);
     // return new read offset and decoded instruction
     match operand2 {
         rmi_REG(reg_content) => Some(new_read_offset, 
